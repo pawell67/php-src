@@ -40,6 +40,10 @@ void zend_partial_create(zval *result, zend_class_entry *scope, zval *this_ptr, 
 		const zend_op_array *declaring_op_array, void **cache_slot,
 		zend_string *pfa_name, uint32_t flags, uint32_t const_args);
 
+/* Returns the address that identifies the internal 'function' in PFA caches,
+ * or NULL if PFAs of 'function' must not be cached. */
+ZEND_API const void *zend_partial_internal_cache_key(const zend_function *function);
+
 void zend_partial_op_array_dtor(zval *pDest);
 
 END_EXTERN_C()

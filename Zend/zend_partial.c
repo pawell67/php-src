@@ -1039,24 +1039,58 @@ error:
 	goto clean;
 }
 
-/* Get the op_array of a PFA from caches or compile it */
+const void *zend_partial_internal_cache_key(const zend_function *function)
+{
+	ZEND_ASSERT(function->type == ZEND_INTERNAL_FUNCTION);
+
+	if (function->common.fn_flags & ZEND_ACC_NEVER_CACHE) {
+		/* E.g. Closure::__invoke(), which is freed after the call */
+		return NULL;
+	}
+
+	if (!(function->common.fn_flags & ZEND_ACC_CLOSURE)
+			|| (function->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE)) {
+		return function;
+	}
+
+	/* 'function' is an inner pointer to a Closure, which may be freed and its
+	 * address reused by another Closure. Use the function the Closure was
+	 * created from instead. */
+	const zend_function *orig = zend_get_closure_orig_internal_function(function);
+	if (!orig) {
+		return NULL;
+	}
+
+	/* A PFA of a Closure calls the Closure instead of the function, so its
+	 * key must differ from a PFA of the function itself. Functions are at
+	 * least 2-byte aligned, so this does not collide with another function. */
+	return (const char *)orig + 1;
+}
+
+/* Get the op_array of a PFA from caches or compile it. Sets *owned to true if
+ * the op_array is not cached, in which case the caller must release it. */
 static const zend_op_array *zp_get_op_array(zval *this_ptr, zend_function *function,
 		uint32_t argc, zval *argv, zend_array *extra_named_params,
 		const zend_array *named_positions,
 		zend_string *declaring_filename,
 		const uint32_t *declaring_lineno_ptr,
 		const zend_op_array *declaring_op_array, void **cache_slot,
-		zend_string *pfa_name, uint32_t flags, uint32_t const_args) {
+		zend_string *pfa_name, uint32_t flags, uint32_t const_args,
+		bool *owned) {
 
-	if (EXPECTED(function->type == ZEND_INTERNAL_FUNCTION
-					? cache_slot[0] == function
-					: cache_slot[0] == function->op_array.opcodes)) {
+	const void *key = function->type == ZEND_INTERNAL_FUNCTION
+		? zend_partial_internal_cache_key(function)
+		: function->op_array.opcodes;
+
+	*owned = !key;
+
+	if (EXPECTED(key && cache_slot[0] == key)) {
 		ZEND_ASSERT(!(function->common.fn_flags & ZEND_ACC_NEVER_CACHE));
 		return cache_slot[1];
 	}
 
-	const zend_op_array *op_array = zend_accel_pfa_cache_get(declaring_lineno_ptr, function,
-			flags & ZEND_PARTIAL_CACHEABLE_IN_SHM);
+	const zend_op_array *op_array = key ? zend_accel_pfa_cache_get(declaring_lineno_ptr, function,
+			flags & ZEND_PARTIAL_CACHEABLE_IN_SHM) : NULL;
 
 	if (UNEXPECTED(!op_array)) {
 		op_array = zp_compile(this_ptr, function, argc, argv,
@@ -1064,10 +1098,8 @@ static const zend_op_array *zp_get_op_array(zval *this_ptr, zend_function *funct
 			declaring_op_array, cache_slot, pfa_name, flags, const_args);
 	}
 
-	if (EXPECTED(op_array) && !(function->common.fn_flags & ZEND_ACC_NEVER_CACHE)) {
-		cache_slot[0] = function->type == ZEND_INTERNAL_FUNCTION
-			? (void*)function
-			: (void*)function->op_array.opcodes;
+	if (EXPECTED(op_array) && key && !(function->common.fn_flags & ZEND_ACC_NEVER_CACHE)) {
+		cache_slot[0] = (void*)key;
 		cache_slot[1] = (zend_op_array*)op_array;
 	}
 
@@ -1146,10 +1178,12 @@ void zend_partial_create(zval *result, zend_class_entry *scope, zval *this_ptr, 
 
 	ZEND_ASSERT(pfa_name);
 
+	bool owned;
 	const zend_op_array *op_array = zp_get_op_array(this_ptr, function, argc, argv,
 			extra_named_params, named_positions,
 			declaring_filename, declaring_lineno_ptr,
-			declaring_op_array, cache_slot, pfa_name, flags, const_args);
+			declaring_op_array, cache_slot, pfa_name, flags, const_args,
+			&owned);
 
 	if (UNEXPECTED(!op_array)) {
 		ZEND_ASSERT(EG(exception));
@@ -1184,6 +1218,11 @@ void zend_partial_create(zval *result, zend_class_entry *scope, zval *this_ptr, 
 	zend_create_partial_closure(result, (zend_function*)op_array,
 			scope, called_scope, object,
 			(function->common.fn_flags & ZEND_ACC_CLOSURE) != 0);
+
+	if (owned) {
+		/* The closure holds a reference to op_array */
+		destroy_op_array((zend_op_array*)op_array);
+	}
 
 	zp_bind(result, function, argc, argv, extra_named_params, const_args);
 }

@@ -45,6 +45,7 @@
 #include "zend_ini.h"
 #include "zend_virtual_cwd.h"
 #include "zend_accelerator_util_funcs.h"
+#include "zend_partial.h"
 #include "zend_accelerator_hash.h"
 #include "zend_file_cache.h"
 #include "zend_system_id.h"
@@ -2179,8 +2180,27 @@ static char *zend_accel_uintptr_hex(char *dest, uintptr_t n)
  * a scheme, except file:// and phar://. */
 #define PFA_KEY_PREFIX "pfa://"
 
+/* Returns the address that identifies called_function in the PFA cache, or NULL
+ * if PFAs of called_function must not be cached. */
+static const void *zend_accel_pfa_key_ptr(const zend_function *called_function)
+{
+	if (called_function->type == ZEND_INTERNAL_FUNCTION) {
+		return zend_partial_internal_cache_key(called_function);
+	}
+
+	if (called_function->common.fn_flags & ZEND_ACC_CLOSURE) {
+		/* Can not use 'called_function' as part of the key, as it's an inner
+		 * pointer to a Closure, which may be freed. Use its opcodes instead.
+		 * zend_accel_compile_pfa() ensures to extend the lifetime of opcodes
+		 * in this case. */
+		return called_function->op_array.opcodes;
+	}
+
+	return called_function;
+}
+
 static zend_string *zend_accel_pfa_key(const uint32_t *declaring_lineno_ptr,
-		const zend_function *called_function)
+		const void *called_function_ptr)
 {
 	const size_t max_key_len = strlen(PFA_KEY_PREFIX) + (sizeof(uintptr_t)*2) + strlen(":") + (sizeof(uintptr_t)*2);
 	zend_string *key = zend_string_alloc(max_key_len, 0);
@@ -2190,18 +2210,7 @@ static zend_string *zend_accel_pfa_key(const uint32_t *declaring_lineno_ptr,
 	dest = zend_accel_uintptr_hex(dest, (uintptr_t)declaring_lineno_ptr);
 	*dest++ = ':';
 
-	const void *ptr;
-	if ((called_function->common.fn_flags & ZEND_ACC_CLOSURE)
-			&& called_function->type == ZEND_USER_FUNCTION) {
-		/* Can not use 'called_function' as part of the key, as it's an inner
-		 * pointer to a Closure, which may be freed. Use its opcodes instead.
-		 * zend_accel_compile_pfa() ensures to extend the lifetime of opcodes
-		 * in this case. */
-		ptr = called_function->op_array.opcodes;
-	} else {
-		ptr = called_function;
-	}
-	dest = zend_accel_uintptr_hex(dest, (uintptr_t)ptr);
+	dest = zend_accel_uintptr_hex(dest, (uintptr_t)called_function_ptr);
 
 	*dest = '\0';
 	ZSTR_LEN(key) = dest - ZSTR_VAL(key);
@@ -2212,7 +2221,12 @@ static zend_string *zend_accel_pfa_key(const uint32_t *declaring_lineno_ptr,
 const zend_op_array *zend_accel_pfa_cache_get(
 		const uint32_t *declaring_lineno_ptr, const zend_function *called_function, bool cacheable_in_shm)
 {
-	zend_string *key = zend_accel_pfa_key(declaring_lineno_ptr, called_function);
+	const void *called_function_ptr = zend_accel_pfa_key_ptr(called_function);
+	if (!called_function_ptr) {
+		return NULL;
+	}
+
+	zend_string *key = zend_accel_pfa_key(declaring_lineno_ptr, called_function_ptr);
 	zend_op_array *op_array = NULL;
 
 	/* A PFA is SHM-cacheable if the declaring op_array and called_function are
@@ -2285,7 +2299,23 @@ zend_op_array *zend_accel_compile_pfa(zend_ast *ast,
 	zend_string_release(op_array->dynamic_func_defs[0]->function_name);
 	op_array->dynamic_func_defs[0]->function_name = zend_string_copy(pfa_func_name);
 
-	zend_string *key = zend_accel_pfa_key(declaring_lineno_ptr, called_function);
+	const void *called_function_ptr = zend_accel_pfa_key_ptr(called_function);
+	if (!called_function_ptr) {
+		/* Not cacheable: the caller owns the returned op_array */
+		zend_op_array *script_op_array = op_array;
+		zend_op_array *op_array = script_op_array->dynamic_func_defs[0];
+		GC_TRY_ADDREF(op_array->function_name);
+		(*op_array->refcount)++;
+		destroy_op_array(script_op_array);
+		efree(script_op_array);
+
+		zend_emit_recorded_errors();
+		zend_free_recorded_errors();
+
+		return op_array;
+	}
+
+	zend_string *key = zend_accel_pfa_key(declaring_lineno_ptr, called_function_ptr);
 
 	/* Cache op_array only if the declaring op_array and the called function
 	 * are cached */

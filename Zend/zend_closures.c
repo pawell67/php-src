@@ -38,6 +38,10 @@ typedef struct _zend_closure {
 	zend_object      *this_ptr;
 	zend_class_entry *called_scope;
 	zif_handler       orig_internal_handler;
+	/* For closures of internal functions: the function the closure was
+	 * created from, or NULL if that function is temporary (trampolines,
+	 * Closure::__invoke()). */
+	const zend_function *orig_internal_function;
 } zend_closure;
 
 /* non-static since it needs to be referenced */
@@ -626,6 +630,14 @@ ZEND_API const zend_function *zend_get_closure_method_def(zend_object *obj) /* {
 }
 /* }}} */
 
+ZEND_API const zend_function *zend_get_closure_orig_internal_function(const zend_function *func)
+{
+	ZEND_ASSERT(func->type == ZEND_INTERNAL_FUNCTION && (func->common.fn_flags & ZEND_ACC_CLOSURE));
+	const zend_closure *closure = ZEND_CONTAINER_OF(func, zend_closure, func);
+	ZEND_ASSERT(closure->std.ce == zend_ce_closure);
+	return closure->orig_internal_function;
+}
+
 ZEND_API zend_object* zend_get_closure_this_ptr(zval *obj) /* {{{ */
 {
 	zend_closure *closure = (zend_closure *)Z_OBJ_P(obj);
@@ -937,8 +949,13 @@ static void zend_create_closure_ex(
 			zend_closure *nested = ZEND_CONTAINER_OF(func, zend_closure, func);
 			ZEND_ASSERT(nested->std.ce == zend_ce_closure);
 			closure->orig_internal_handler = nested->orig_internal_handler;
+			closure->orig_internal_function = nested->orig_internal_function;
 		} else {
 			closure->orig_internal_handler = closure->func.internal_function.handler;
+			closure->orig_internal_function =
+				((func->common.fn_flags & (ZEND_ACC_CALL_VIA_TRAMPOLINE|ZEND_ACC_NEVER_CACHE))
+					|| func->internal_function.handler == zend_closure_call_magic)
+				? NULL : func;
 		}
 		closure->func.internal_function.handler = zend_closure_internal_handler;
 		zend_string_addref(closure->func.op_array.function_name);
