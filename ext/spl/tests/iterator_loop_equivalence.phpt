@@ -15,7 +15,7 @@ function run_cases(string $cases, bool $strict, bool $rewrite): string {
      * not rewritten, unless the functions are imported. */
     $ns = $rewrite ? 'Rewritten' : 'Plain';
     $file = __DIR__ . DIRECTORY_SEPARATOR . 'iterator_loop_equivalence_' . ($strict ? 'strict' : 'weak') . "_$ns.inc";
-    $use = $rewrite ? 'use function iterator_reduce, iterator_find, iterator_find_key, iterator_any, iterator_all, iterator_map, iterator_filter, iterator_to_array;' : '';
+    $use = $rewrite ? 'use function iterator_reduce, iterator_find, iterator_find_key, iterator_any, iterator_all, iterator_map, iterator_filter, iterator_to_array, iterator_count, iterator_first;' : '';
     file_put_contents($file, '<?php ' . ($strict ? 'declare(strict_types=1); ' : '')
         . "namespace $ns; use Log, LoggingIterator, Agg, Dtor, Typed, Exception, stdClass, ArrayObject; use function run, gen3; $use ?>"
         . $cases);
@@ -165,3 +165,44 @@ to_array nested             array (   0 => 4,   1 => 6, )
 to_array references         array (   0 => 1,   1 => 2, )
 to_array fcc                array (   'a' => 1,   'b' => 2, )
 to_array in generator       'k'  [dtor1]
+count filter                3
+count map                   3  [dtor1 dtor2 dtor3]
+count chain                 1
+count empty                 0
+count none accepted         0
+count logging               1  [rewind valid current key f1 next valid current key f2 next valid]
+count aggregate             3  [getIterator]
+count object keys           1  [dtor1 dtor2]
+count cb throws             Exception: m  [dtor1]
+count iterator throws       Exception: current  [rewind valid current key next valid current]
+count dtor throws           Exception: dtor2  [dtor1 dtor2]
+count source TypeError      TypeError: iterator_map(): Argument #1 ($iterator) must be of type Traversable|array, int given
+count typed callback        TypeError: {closure:{closure:FILE:119}:119}(): Argument #1 ($x) must be of type int, string given
+count filter objects        2  [dtor1 dtor2 dtor3]
+count filter dtor throws    Exception: dtor2  [dtor1 dtor2]
+count rejected dtor throws  Exception: dtor2  [dtor1 dtor2]
+count two filters           2  [dtor1 dtor2 dtor3 dtor4]
+
+Warning: {closure:{closure:FILE:124}:124}(): Argument #1 ($x) must be passed by reference, value given in FILE on line 124
+
+Warning: {closure:{closure:FILE:124}:124}(): Argument #1 ($x) must be passed by reference, value given in FILE on line 124
+count filter by-ref param   1
+count fcc                   2
+count in expression         3
+first filter                2
+first map                   10
+first chain                 array (   0 => 2, )
+first empty                 NULL
+first none accepted         NULL
+first logging               2  [rewind valid current key f1 next valid current key f2]
+first aggregate             2  [getIterator]
+first stops generator       1  [after finally]
+first object                1  [dtor1]
+first object key            2  [dtor1 dtor2]
+first cb throws             Exception: f
+first iterator throws       Exception: current  [rewind valid current]
+first dtor throws           Exception: dtor1  [dtor1]
+first source TypeError      TypeError: iterator_map(): Argument #1 ($iterator) must be of type Traversable|array, null given
+first typed callback        TypeError: {closure:{closure:FILE:141}:141}(): Argument #1 ($x) must be of type int, string given
+first reference             1
+first nested                2
