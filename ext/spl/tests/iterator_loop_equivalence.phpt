@@ -15,7 +15,7 @@ function run_cases(string $cases, bool $strict, bool $rewrite): string {
      * not rewritten, unless the functions are imported. */
     $ns = $rewrite ? 'Rewritten' : 'Plain';
     $file = __DIR__ . DIRECTORY_SEPARATOR . 'iterator_loop_equivalence_' . ($strict ? 'strict' : 'weak') . "_$ns.inc";
-    $use = $rewrite ? 'use function iterator_reduce, iterator_find, iterator_find_key, iterator_any, iterator_all, iterator_map, iterator_filter;' : '';
+    $use = $rewrite ? 'use function iterator_reduce, iterator_find, iterator_find_key, iterator_any, iterator_all, iterator_map, iterator_filter, iterator_to_array;' : '';
     file_put_contents($file, '<?php ' . ($strict ? 'declare(strict_types=1); ' : '')
         . "namespace $ns; use Log, LoggingIterator, Agg, Dtor, Typed, Exception, stdClass, ArrayObject; use function run, gen3; $use ?>"
         . $cases);
@@ -23,8 +23,11 @@ function run_cases(string $cases, bool $strict, bool $rewrite): string {
     require $file;
     $out = ob_get_clean();
     $out = str_replace(["$ns\\", $file], ['NS\\', 'FILE'], $out);
-    /* The only known difference: a TypeError of a callback called from a loop
-     * says where it was called from, like for any call from userland code. */
+    /* The only known difference in the output: a TypeError of a callback
+     * called from a loop says where it was called from, like for any call from
+     * userland code. One difference is not exercised: when an exception ends
+     * iterator_to_array(), the loop destroys the entries collected so far
+     * before the source, the function after it. */
     return preg_replace('/, called in FILE on line \d+/', '', $out);
 }
 
@@ -130,3 +133,35 @@ dtor into all               Exception: dtor1  [dtor1]
 dtor into find              Exception: dtor1  [dtor1]
 dtor into find_key          Exception: dtor1  [dtor1]
 dtor key into find          Exception: dtor1  [dtor1 dtor2]
+to_array map                array (   'a' => 2,   'b' => 4, )
+to_array filter             array (   1 => 2,   3 => 4, )
+to_array true               array (   1 => 2,   2 => 3, )
+to_array false              array (   0 => 2,   1 => 3, )
+to_array chain list         array (   0 => 10,   1 => 30, )
+to_array empty              array ( )
+to_array duplicate keys     array (   'a' => 3,   'b' => 2, )
+to_array numeric keys       array (   5 => 1,   1 => 2,   0 => 3,   '05' => 4,   -1 => 5, )
+
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in FILE on line 87
+to_array null key           array (   '' => 1, )
+
+Deprecated: Implicit conversion from float 1.5 to int loses precision in FILE on line 88
+to_array float key          array (   1 => 1,   2 => 2, )
+to_array array key          TypeError: Cannot access offset of type array on array  [dtor2 dtor1]
+to_array object key         TypeError: Cannot access offset of type Dtor on array  [dtor1]
+to_list object key          array (   0 => 1, )  [dtor1]
+to_array logging            array (   'a' => 2,   'b' => 4, )  [rewind valid current key m1 next valid current key m2 next valid]
+to_list logging             array (   0 => 2, )  [rewind valid current key f1 next valid current key f2 next valid]
+to_array aggregate          array (   'x' => 2,   'y' => 3,   'z' => 4, )  [getIterator]
+to_array objects            2  [dtor1 dtor2]
+to_array cb throws          Exception: m  [dtor1 dtor2]
+to_array iterator throws    Exception: current  [rewind valid current key next valid current dtor1]
+to_array dtor on reject     Exception: dtor2  [dtor2 dtor1]
+to_array source TypeError   TypeError: iterator_map(): Argument #1 ($iterator) must be of type Traversable|array, int given
+to_array typed callback     TypeError: {closure:{closure:FILE:100}:100}(): Argument #1 ($x) must be of type int, string given
+to_array variable flag      array (   0 => 1, )
+to_array int flag           TypeError: iterator_to_array(): Argument #2 ($preserve_keys) must be of type bool, int given
+to_array nested             array (   0 => 4,   1 => 6, )
+to_array references         array (   0 => 1,   1 => 2, )
+to_array fcc                array (   'a' => 1,   'b' => 2, )
+to_array in generator       'k'  [dtor1]

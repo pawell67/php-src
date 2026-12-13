@@ -17,6 +17,8 @@ namespace Test {
     \iterator_find([1], fn ($x) => frames());
     \iterator_reduce(\iterator_map(\iterator_filter([1], fn ($x) => frames()), fn ($x) => frames()), fn ($c, $x) => frames());
     foreach (\iterator_map([1], fn ($x) => frames()) as $v) {}
+    \iterator_to_array(\iterator_map([1], fn ($x) => frames()));
+    \iterator_to_array(\iterator_filter(\iterator_map([1], fn ($x) => frames()), fn ($x) => frames()), false);
 
     /* The inner calls create LazyIterators, which call their callbacks from
      * the frame consuming them: the rewritten loop. */
@@ -33,11 +35,19 @@ namespace Test {
     /* Named arguments. */
     \iterator_find(iterator: [1], callback: fn ($x) => frames());
     /* Lazy functions alone are not rewritten. */
-    \iterator_to_array(\iterator_map([1], fn ($x) => frames()));
+    \iterator_count(\iterator_map([1], fn ($x) => frames()));
+    /* $preserve_keys is not a literal true or false. */
+    $keys = false;
+    \iterator_to_array(\iterator_map([1], fn ($x) => frames()), $keys);
+    /* Nothing to fuse. */
+    \iterator_to_array(\iterator_values([1]));
 }
 ?>
 --EXPECT--
 rewritten:
+[]
+[]
+[]
 []
 []
 []
@@ -53,4 +63,5 @@ not rewritten:
 [iterator_find]
 [iterator_find]
 [iterator_find]
+[iterator_count]
 [iterator_to_array]
