@@ -842,6 +842,145 @@ zend_result _call_user_function_impl(zval *object, zval *function_name, zval *re
 }
 /* }}} */
 
+/* zend_call_function() for a known function that takes its positional
+ * arguments by value. Returns false when the call needs zend_call_function(). */
+static zend_always_inline bool zend_call_known_function_fast(
+		zend_function *fn, zend_object *this_ptr, zend_class_entry *called_scope, zval *retval,
+		uint32_t param_count, zval *params, uint32_t consumed_args)
+{
+	if (UNEXPECTED(fn->common.fn_flags & (ZEND_ACC_DEPRECATED | ZEND_ACC_CALL_VIA_TRAMPOLINE))
+	 || UNEXPECTED(!EG(active)) || ZEND_HAS_OOM() || UNEXPECTED(EG(exception))) {
+		return false;
+	}
+#ifdef ZEND_CHECK_STACK_LIMIT
+	if (UNEXPECTED(zend_call_stack_overflowed(EG(stack_limit)))) {
+		return false;
+	}
+#endif
+	for (uint32_t i = 0; i < param_count; i++) {
+		if (UNEXPECTED(Z_ISUNDEF(params[i])) || UNEXPECTED(ARG_SHOULD_BE_SENT_BY_REF(fn, i + 1))) {
+			return false;
+		}
+	}
+
+	uint32_t call_info = ZEND_CALL_TOP_FUNCTION | ZEND_CALL_DYNAMIC;
+	void *object_or_called_scope = called_scope;
+	zend_object *pinned_this = NULL;
+
+	if (this_ptr && !(fn->common.fn_flags & ZEND_ACC_STATIC)) {
+		object_or_called_scope = this_ptr;
+		call_info |= ZEND_CALL_HAS_THIS;
+		pinned_this = zend_object_copy(this_ptr);
+	}
+
+	ZVAL_UNDEF(retval);
+	zend_execute_data *call = zend_vm_stack_push_call_frame(call_info, fn, param_count, object_or_called_scope);
+
+	for (uint32_t i = 0; i < param_count; i++) {
+		zval *param = ZEND_CALL_ARG(call, i + 1);
+		zval *arg = &params[i];
+
+		if (UNEXPECTED(Z_ISREF_P(arg))) {
+			ZVAL_COPY(param, Z_REFVAL_P(arg));
+		} else if (EXPECTED(!zend_fci_is_consumed_arg(consumed_args, i))) {
+			ZVAL_COPY(param, arg);
+		} else {
+			ZVAL_COPY_VALUE(param, arg);
+			ZVAL_UNDEF(arg);
+		}
+	}
+
+	if (UNEXPECTED(fn->op_array.fn_flags & ZEND_ACC_CLOSURE)) {
+		GC_ADDREF(ZEND_CLOSURE_OBJECT(fn));
+		ZEND_ADD_CALL_FLAG(call, (fn->common.fn_flags & ZEND_ACC_FAKE_CLOSURE)
+			? (ZEND_CALL_CLOSURE | ZEND_CALL_FAKE_CLOSURE) : ZEND_CALL_CLOSURE);
+	}
+
+	const zend_class_entry *orig_fake_scope = EG(fake_scope);
+
+	EG(fake_scope) = NULL;
+	if (EXPECTED(fn->type == ZEND_USER_FUNCTION)) {
+		uint32_t orig_jit_trace_num = EG(jit_trace_num);
+
+		zend_init_func_execute_data(call, &fn->op_array, retval);
+		ZEND_OBSERVER_FCALL_BEGIN(call);
+		zend_execute_ex(call);
+		EG(jit_trace_num) = orig_jit_trace_num;
+	} else {
+		ZEND_ASSERT(fn->type == ZEND_INTERNAL_FUNCTION);
+		ZVAL_NULL(retval);
+		call->prev_execute_data = EG(current_execute_data);
+		EG(current_execute_data) = call;
+#if ZEND_DEBUG
+		bool should_throw = zend_internal_call_should_throw(fn, call);
+#endif
+		ZEND_OBSERVER_FCALL_BEGIN(call);
+		if (EXPECTED(zend_execute_internal == NULL)) {
+			fn->internal_function.handler(call, retval);
+		} else {
+			zend_execute_internal(call, retval);
+		}
+#if ZEND_DEBUG
+		if (!EG(exception) && !ZEND_HAS_OOM() && call->func) {
+			if (should_throw) {
+				zend_internal_call_arginfo_violation(call->func);
+			}
+			if (call->func->common.fn_flags & ZEND_ACC_HAS_RETURN_TYPE) {
+				bool result = zend_verify_internal_return_type(call->func, retval);
+				ZEND_ASSERT(result);
+			}
+			ZEND_ASSERT(((call->func->common.fn_flags & ZEND_ACC_RETURN_REFERENCE) && !zend_return_should_unwrap_ref(call))
+				? Z_ISREF_P(retval) : !Z_ISREF_P(retval));
+			ZEND_ASSERT(!(call->func->common.fn_flags2 & ZEND_ACC2_FORBID_DYN_CALLS));
+		}
+#endif
+		ZEND_OBSERVER_FCALL_END(call, retval);
+		EG(current_execute_data) = call->prev_execute_data;
+		zend_vm_stack_free_args(call);
+
+		if (EG(exception)) {
+			zval_ptr_dtor(retval);
+			ZVAL_UNDEF(retval);
+		}
+	}
+
+	if (UNEXPECTED(atomic_load_explicit(&EG(vm_interrupt), memory_order_relaxed))
+	 && EXPECTED(atomic_exchange(&EG(vm_interrupt), false))) {
+		if (atomic_load(&EG(timed_out))) {
+			zend_timeout();
+		} else if (ZEND_HAS_OOM()) {
+			zend_handle_delayed_oom();
+			zval_ptr_dtor(retval);
+			ZVAL_UNDEF(retval);
+		} else if (zend_interrupt_function) {
+			zend_interrupt_function(EG(current_execute_data));
+		}
+	}
+
+	if (UNEXPECTED(ZEND_CALL_INFO(call) & ZEND_CALL_RELEASE_THIS)) {
+		OBJ_RELEASE(Z_OBJ(call->This));
+	}
+
+	EG(fake_scope) = orig_fake_scope;
+
+	if (pinned_this) {
+		OBJ_RELEASE(pinned_this);
+	}
+
+	zend_vm_stack_free_call_frame(call);
+
+	if (UNEXPECTED(EG(exception))) {
+		if (UNEXPECTED(!EG(current_execute_data))) {
+			zend_throw_exception_internal(NULL);
+		} else if (EG(current_execute_data)->func &&
+		           ZEND_USER_CODE(EG(current_execute_data)->func->common.type)) {
+			zend_rethrow_exception(EG(current_execute_data));
+		}
+	}
+
+	return true;
+}
+
 zend_result zend_call_function(zend_fcall_info *fci, zend_fcall_info_cache *fci_cache) /* {{{ */
 {
 	zend_execute_data *call;
@@ -850,6 +989,13 @@ zend_result zend_call_function(zend_fcall_info *fci, zend_fcall_info_cache *fci_
 	uint32_t call_info;
 	void *object_or_called_scope;
 	zend_object *pinned_this = NULL;
+
+	if (EXPECTED(fci_cache) && EXPECTED(ZEND_FCC_INITIALIZED(*fci_cache))
+	 && EXPECTED(!fci->named_params)
+	 && zend_call_known_function_fast(fci_cache->function_handler, fci_cache->object, fci_cache->called_scope,
+			fci->retval, fci->param_count, fci->params, fci->param_count ? fci->consumed_args : 0)) {
+		return SUCCESS;
+	}
 
 	ZVAL_UNDEF(fci->retval);
 
@@ -1177,6 +1323,15 @@ ZEND_API void zend_call_known_function_ex(
 	zend_fcall_info_cache fcic;
 
 	ZEND_ASSERT(fn && "zend_function must be passed!");
+
+	if (EXPECTED(!named_params)
+	 && zend_call_known_function_fast(fn, this_ptr, called_scope,
+			retval_ptr ? retval_ptr : &retval, param_count, params, param_count ? consumed_args : 0)) {
+		if (!retval_ptr) {
+			zval_ptr_dtor(&retval);
+		}
+		return;
+	}
 
 	fci.size = sizeof(fci);
 	fci.retval = retval_ptr ? retval_ptr : &retval;
