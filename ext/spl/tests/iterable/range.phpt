@@ -22,7 +22,9 @@ foreach ([[0, 3], [1, 1], [3, 1], [0, 5, 2], [0, 6, 2], [5, 1, -2], [1, 5, -1], 
 echo json_encode(collect(take(range(), 3), true)), "\n";
 echo json_encode(collect(take(range(5), 3), true)), "\n";
 echo json_encode(collect(take(range(0, PHP_INT_MIN, -3), 3), true)), "\n";
-echo json_encode(collect(range(step: -1))), "\n";
+echo json_encode(collect(take(range(step: -1), 3))), "\n";
+echo json_encode(collect(take(range(5, null, -2), 3))), "\n";
+echo json_encode(collect(range(0, PHP_INT_MAX, -1))), "\n";
 try {
     range(0, 1, 0);
 } catch (ValueError $e) {
@@ -47,5 +49,7 @@ try {
 [0,1,2]
 [5,6,7]
 [0,-3,-6]
+[0,-1,-2]
+[5,3,1]
 []
 iterable\range(): Argument #3 ($step) cannot be 0

@@ -72,7 +72,7 @@ Cannot resume an already running generator
 -- advancing the source
 ["aaa","ccc","eee"]
 "aaaccceee"
-[["aaa","aaa"],["bbb","ccc"],["ddd","eee"]]
+[["aaa","bbb"],["ccc","ddd"]]
 -- releasing the iterator
 aaa bbb ccc ddd eee 
 -- yield from

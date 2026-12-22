@@ -79,7 +79,12 @@ namespace iterable {
     function zip(iterable ...$iterables): iterable {}
 
     /** @generator */
-    function range(int $start = 0, int $end = PHP_INT_MAX, int $step = 1): iterable {}
+    function range(int $start = 0, ?int $end = null, int $step = 1): iterable {}
+
+    /** @generator */
+    function from_array(array $array): iterable {}
+
+    function rewind(iterable $iterable): iterable {}
 
     function reduce(iterable $iterable, callable $callback, mixed $initial = null): mixed {}
 

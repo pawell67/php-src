@@ -4,14 +4,31 @@
 
 namespace userland;
 
+/* Helper, not part of the proposal: reads $iterable as the functions do. An
+ * Iterator is not rewound, and it is moved to its next entry as soon as an entry
+ * was read. Arrays and other Traversables are read from their start. A key that
+ * the caller does not use is not fetched. */
+function entries(iterable $iterable, bool $keys = true): \Generator {
+    if (!$iterable instanceof \Iterator) {
+        yield from $iterable;
+        return;
+    }
+    while ($iterable->valid()) {
+        $value = $iterable->current();
+        $key = $keys ? $iterable->key() : null;
+        $iterable->next();
+        yield $key => $value;
+    }
+}
+
 function map(iterable $iterable, callable $callback): iterable {
-    foreach ($iterable as $key => $value) {
+    foreach (entries($iterable) as $key => $value) {
         yield $key => $callback($value, $key);
     }
 }
 
 function filter(iterable $iterable, callable $callback): iterable {
-    foreach ($iterable as $key => $value) {
+    foreach (entries($iterable) as $key => $value) {
         if ($callback($value, $key)) {
             yield $key => $value;
         }
@@ -26,7 +43,7 @@ function take(iterable $iterable, int $length): iterable {
         if ($length === 0) {
             return;
         }
-        foreach ($iterable as $key => $value) {
+        foreach (entries($iterable) as $key => $value) {
             yield $key => $value;
             if (--$length === 0) {
                 return;
@@ -40,7 +57,7 @@ function skip(iterable $iterable, int $offset): iterable {
         throw new \ValueError('Argument #2 ($offset) must be greater than or equal to 0');
     }
     return (function () use ($iterable, $offset) {
-        foreach ($iterable as $key => $value) {
+        foreach (entries($iterable) as $key => $value) {
             if ($offset > 0) {
                 $offset--;
                 continue;
@@ -56,7 +73,7 @@ function chunk(iterable $iterable, int $size): iterable {
     }
     return (function () use ($iterable, $size) {
         $chunk = [];
-        foreach ($iterable as $value) {
+        foreach (entries($iterable, false) as $value) {
             $chunk[] = $value;
             if (\count($chunk) === $size) {
                 yield $chunk;
@@ -71,7 +88,7 @@ function chunk(iterable $iterable, int $size): iterable {
 
 function concat(iterable ...$iterables): iterable {
     foreach ($iterables as $iterable) {
-        foreach ($iterable as $key => $value) {
+        foreach (entries($iterable) as $key => $value) {
             yield $key => $value;
         }
     }
@@ -81,40 +98,27 @@ function zip(iterable ...$iterables): iterable {
     if ($iterables === []) {
         return;
     }
-    $iterators = [];
+    $sources = array_map(fn($iterable) => entries($iterable, false), $iterables);
     for ($first = true; ; $first = false) {
         $values = [];
-        foreach ($iterables as $i => $iterable) {
-            if ($first) {
-                $iterators[$i] = iterator($iterable);
-                $iterators[$i]->rewind();
-            } else {
-                $iterators[$i]->next();
+        foreach ($sources as $source) {
+            if (!$first) {
+                $source->next();
             }
-            if (!$iterators[$i]->valid()) {
+            if (!$source->valid()) {
                 return;
             }
-            $values[] = $iterators[$i]->current();
+            $values[] = $source->current();
         }
         yield $values;
     }
 }
 
-/* Helper of zip(), not part of the proposal. */
-function iterator(iterable $iterable): \Iterator {
-    if (\is_array($iterable)) {
-        return new \ArrayIterator($iterable);
-    }
-    while ($iterable instanceof \IteratorAggregate) {
-        $iterable = $iterable->getIterator();
-    }
-    return $iterable instanceof \Iterator ? $iterable : new \IteratorIterator($iterable);
-}
-
-function range(int $start = 0, int $end = PHP_INT_MAX, int $step = 1): iterable {
+function range(int $start = 0, ?int $end = null, int $step = 1): iterable {
     if ($step === 0) {
         throw new \ValueError('Argument #3 ($step) cannot be 0');
     }
+    $end ??= $step > 0 ? PHP_INT_MAX : PHP_INT_MIN;
     return (function () use ($start, $end, $step) {
         for ($i = $start; $step > 0 ? $i <= $end : $i >= $end; $i += $step) {
             yield $i;
@@ -126,16 +130,27 @@ function range(int $start = 0, int $end = PHP_INT_MAX, int $step = 1): iterable 
     })();
 }
 
+function from_array(array $array): iterable {
+    yield from $array;
+}
+
+function rewind(iterable $iterable): iterable {
+    if ($iterable instanceof \Iterator) {
+        $iterable->rewind();
+    }
+    return $iterable;
+}
+
 function reduce(iterable $iterable, callable $callback, mixed $initial = null): mixed {
     $carry = $initial;
-    foreach ($iterable as $key => $value) {
+    foreach (entries($iterable) as $key => $value) {
         $carry = $callback($carry, $value, $key);
     }
     return $carry;
 }
 
 function any(iterable $iterable, callable $callback): bool {
-    foreach ($iterable as $key => $value) {
+    foreach (entries($iterable) as $key => $value) {
         if ($callback($value, $key)) {
             return true;
         }
@@ -144,7 +159,7 @@ function any(iterable $iterable, callable $callback): bool {
 }
 
 function all(iterable $iterable, callable $callback): bool {
-    foreach ($iterable as $key => $value) {
+    foreach (entries($iterable) as $key => $value) {
         if (!$callback($value, $key)) {
             return false;
         }
@@ -153,14 +168,14 @@ function all(iterable $iterable, callable $callback): bool {
 }
 
 function first(iterable $iterable): mixed {
-    foreach ($iterable as $value) {
+    foreach (entries($iterable, false) as $value) {
         return $value;
     }
     return null;
 }
 
 function first_key(iterable $iterable): mixed {
-    foreach ($iterable as $key => $value) {
+    foreach (entries($iterable) as $key => $value) {
         return $key;
     }
     return null;
@@ -168,7 +183,7 @@ function first_key(iterable $iterable): mixed {
 
 function count(iterable $iterable): int {
     $count = 0;
-    foreach ($iterable as $value) {
+    foreach (entries($iterable, false) as $value) {
         $count++;
     }
     return $count;
@@ -177,11 +192,11 @@ function count(iterable $iterable): int {
 function collect(iterable $iterable, bool $preserve_keys = false): array {
     $array = [];
     if ($preserve_keys) {
-        foreach ($iterable as $key => $value) {
+        foreach (entries($iterable) as $key => $value) {
             $array[$key] = $value;
         }
     } else {
-        foreach ($iterable as $value) {
+        foreach (entries($iterable, false) as $value) {
             $array[] = $value;
         }
     }
