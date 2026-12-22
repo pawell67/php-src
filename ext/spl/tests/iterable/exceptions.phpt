@@ -96,21 +96,21 @@ try {
 }
 ?>
 --EXPECT--
-map: rewind 0@0, valid 0@0, valid 2@2, current 0@0, current 1@1, key 0@0, key 1@1, next 0@1, next 1@2, getIterator@0
-filter: rewind 0@0, valid 0@0, valid 2@2, current 0@0, current 1@1, key 0@0, key 1@1, next 0@1, next 1@2, getIterator@0
-take: rewind 0@0, valid 0@0, valid 2@2, current 0@0, current 1@1, key 0@0, key 1@1, next 0@1, next 1@2, getIterator@0
-skip: rewind 0@0, valid 0@0, valid 2@1, ok, current 1@0, ok, key 1@0, next 0@0, next 1@1, getIterator@0
-chunk: rewind 0@0, valid 0@0, valid 2@1, current 0@0, current 1@0, ok, ok, next 0@0, next 1@1, getIterator@0
-concat: rewind 0@1, valid 0@1, valid 2@3, current 0@1, current 1@2, key 0@1, key 1@2, next 0@2, next 1@3, getIterator@1
-zip: rewind 0@0, valid 0@0, valid 2@2, current 0@0, current 1@1, ok, ok, next 0@1, next 1@2, getIterator@0
-reduce: rewind 0@0, valid 0@0, valid 2@0, current 0@0, current 1@0, key 0@0, key 1@0, next 0@0, next 1@0, getIterator@0
-any: rewind 0@0, valid 0@0, valid 2@0, current 0@0, current 1@0, key 0@0, key 1@0, next 0@0, next 1@0, getIterator@0
-all: rewind 0@0, valid 0@0, valid 2@0, current 0@0, current 1@0, key 0@0, key 1@0, next 0@0, next 1@0, getIterator@0
-first: rewind 0@0, valid 0@0, ok, current 0@0, ok, ok, ok, ok, ok, getIterator@0
-first_key: rewind 0@0, valid 0@0, ok, ok, ok, key 0@0, ok, ok, ok, getIterator@0
-count: rewind 0@0, valid 0@0, valid 2@0, ok, ok, ok, ok, next 0@0, next 1@0, getIterator@0
-collect: rewind 0@0, valid 0@0, valid 2@0, current 0@0, current 1@0, ok, ok, next 0@0, next 1@0, getIterator@0
-collect keys: rewind 0@0, valid 0@0, valid 2@0, current 0@0, current 1@0, key 0@0, key 1@0, next 0@0, next 1@0, getIterator@0
+map: ok, valid 0@0, valid 2@2, current 0@0, current 1@1, key 0@0, key 1@1, next 0@0, next 1@1, getIterator@0
+filter: ok, valid 0@0, valid 2@2, current 0@0, current 1@1, key 0@0, key 1@1, next 0@0, next 1@1, getIterator@0
+take: ok, valid 0@0, valid 2@2, current 0@0, current 1@1, key 0@0, key 1@1, next 0@0, next 1@1, getIterator@0
+skip: ok, valid 0@0, valid 2@1, ok, current 1@0, ok, key 1@0, next 0@0, next 1@0, getIterator@0
+chunk: ok, valid 0@0, valid 2@1, current 0@0, current 1@0, ok, ok, next 0@0, next 1@0, getIterator@0
+concat: ok, valid 0@1, valid 2@3, current 0@1, current 1@2, key 0@1, key 1@2, next 0@1, next 1@2, getIterator@1
+zip: ok, valid 0@0, valid 2@2, current 0@0, current 1@1, ok, ok, next 0@0, next 1@1, getIterator@0
+reduce: ok, valid 0@0, valid 2@0, current 0@0, current 1@0, key 0@0, key 1@0, next 0@0, next 1@0, getIterator@0
+any: ok, valid 0@0, valid 2@0, current 0@0, current 1@0, key 0@0, key 1@0, next 0@0, next 1@0, getIterator@0
+all: ok, valid 0@0, valid 2@0, current 0@0, current 1@0, key 0@0, key 1@0, next 0@0, next 1@0, getIterator@0
+first: ok, valid 0@0, ok, current 0@0, ok, ok, ok, next 0@0, ok, getIterator@0
+first_key: ok, valid 0@0, ok, ok, ok, key 0@0, ok, next 0@0, ok, getIterator@0
+count: ok, valid 0@0, valid 2@0, ok, ok, ok, ok, next 0@0, next 1@0, getIterator@0
+collect: ok, valid 0@0, valid 2@0, current 0@0, current 1@0, ok, ok, next 0@0, next 1@0, getIterator@0
+collect keys: ok, valid 0@0, valid 2@0, current 0@0, current 1@0, key 0@0, key 1@0, next 0@0, next 1@0, getIterator@0
 -- callbacks
 callback a
 callback a

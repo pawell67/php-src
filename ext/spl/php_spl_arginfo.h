@@ -1,5 +1,5 @@
 /* This is a generated file, edit php_spl.stub.php instead.
- * Stub hash: 5360295e030ba9dd43d772a8baf3207a6407daf8 */
+ * Stub hash: 58fc09ca07e7c70c313affdc506ae21b5052308d */
 
 #include "zend_attributes.h"
 
@@ -93,8 +93,16 @@ ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_OBJ_TYPE_MASK_EX(arginfo_iterable_range, 0, 0, Traversable, MAY_BE_ARRAY)
 	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, start, IS_LONG, 0, "0")
-	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, end, IS_LONG, 0, "PHP_INT_MAX")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, end, IS_LONG, 1, "null")
 	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, step, IS_LONG, 0, "1")
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_TYPE_MASK_EX(arginfo_iterable_from_array, 0, 1, Traversable, MAY_BE_ARRAY)
+	ZEND_ARG_TYPE_INFO(0, array, IS_ARRAY, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_TYPE_MASK_EX(arginfo_iterable_rewind, 0, 1, Traversable, MAY_BE_ARRAY)
+	ZEND_ARG_OBJ_TYPE_MASK(0, iterable, Traversable, MAY_BE_ARRAY, NULL)
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_iterable_reduce, 0, 2, IS_MIXED, 0)
@@ -148,6 +156,8 @@ ZEND_FUNCTION(iterable_chunk);
 ZEND_FUNCTION(iterable_concat);
 ZEND_FUNCTION(iterable_zip);
 ZEND_FUNCTION(iterable_range);
+ZEND_FUNCTION(iterable_from_array);
+ZEND_FUNCTION(iterable_rewind);
 ZEND_FUNCTION(iterable_reduce);
 ZEND_FUNCTION(iterable_any);
 ZEND_FUNCTION(iterable_all);
@@ -212,6 +222,12 @@ static const zend_function_entry ext_functions[] = {
 #elif (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("iterable", "range"), zif_iterable_range, arginfo_iterable_range, 0, NULL, NULL)
 #endif
+#if (PHP_VERSION_ID >= 80600)
+	ZEND_RAW_FENTRY(ZEND_NS_NAME("iterable", "from_array"), zif_iterable_from_array, arginfo_iterable_from_array, ZEND_ACC_GENERATOR, NULL, NULL)
+#elif (PHP_VERSION_ID >= 80400)
+	ZEND_RAW_FENTRY(ZEND_NS_NAME("iterable", "from_array"), zif_iterable_from_array, arginfo_iterable_from_array, 0, NULL, NULL)
+#endif
+	ZEND_RAW_FENTRY(ZEND_NS_NAME("iterable", "rewind"), zif_iterable_rewind, arginfo_iterable_rewind, 0, NULL, NULL)
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("iterable", "reduce"), zif_iterable_reduce, arginfo_iterable_reduce, 0, NULL, NULL)
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("iterable", "any"), zif_iterable_any, arginfo_iterable_any, 0, NULL, NULL)
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("iterable", "all"), zif_iterable_all, arginfo_iterable_all, 0, NULL, NULL)

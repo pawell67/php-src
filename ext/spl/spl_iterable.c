@@ -27,6 +27,9 @@ typedef struct spl_iterable_source {
 	uint32_t pos;
 	bool started;
 	bool finished;
+	/* Set if iterable is an Iterator: it is not rewound, and it is moved to
+	 * its next entry as soon as an entry was read. */
+	bool consumed;
 } spl_iterable_source;
 
 typedef struct spl_iterable_callback {
@@ -154,40 +157,76 @@ static bool spl_iterable_iterator_current(zend_object_iterator *iter, zval *valu
 	return true;
 }
 
+static void spl_iterable_traversable_move_forward(spl_iterable_source *source)
+{
+	if (source->generator) {
+		zend_generator_resume(source->generator);
+	} else {
+		source->iter->index++;
+		source->iter->funcs->move_forward(source->iter);
+	}
+}
+
 static bool spl_iterable_traversable_next(spl_iterable_source *source, zval *value, zval *key)
 {
 	if (UNEXPECTED(!source->started)) {
 		zend_class_entry *ce = Z_OBJCE(source->iterable);
 
 		source->started = true;
+		if (ce == zend_ce_generator) {
+			zend_generator *generator = (zend_generator *) Z_OBJ(source->iterable);
+			/* A Generator that has finished has no entries left. */
+			if (!generator->execute_data) {
+				return false;
+			}
+			source->generator = generator;
+		}
+		source->consumed = instanceof_function(ce, zend_ce_iterator);
 		source->iter = ce->get_iterator(ce, &source->iterable, 0);
 		if (UNEXPECTED(EG(exception)) || UNEXPECTED(!source->iter)) {
 			return false;
 		}
 		source->iter->index = 0;
-		if (source->iter->funcs->rewind) {
-			source->iter->funcs->rewind(source->iter);
+		if (!source->consumed) {
+			/* The iterator was created for this source. */
+			if (source->iter->funcs->rewind) {
+				source->iter->funcs->rewind(source->iter);
+			}
+		} else if (source->generator) {
+			/* Runs a Generator that has not started to its first yield. */
+			source->iter->funcs->valid(source->iter);
 		}
-		if (ce == zend_ce_generator) {
-			source->generator = (zend_generator *) Z_OBJ(source->iterable);
-		}
-	} else if (source->generator) {
-		zend_generator_resume(source->generator);
-	} else {
-		source->iter->index++;
-		source->iter->funcs->move_forward(source->iter);
+	} else if (!source->consumed) {
+		spl_iterable_traversable_move_forward(source);
 	}
 	if (UNEXPECTED(EG(exception))) {
 		return false;
 	}
 
-	return source->generator
+	bool result = source->generator
 		? spl_iterable_generator_current(source->generator, value, key)
 		: spl_iterable_iterator_current(source->iter, value, key);
+
+	if (result && source->consumed) {
+		spl_iterable_traversable_move_forward(source);
+		if (UNEXPECTED(EG(exception))) {
+			if (value) {
+				zval_ptr_dtor(value);
+				ZVAL_UNDEF(value);
+			}
+			if (key) {
+				zval_ptr_dtor(key);
+				ZVAL_UNDEF(key);
+			}
+			return false;
+		}
+	}
+	return result;
 }
 
-/* Moves to the next entry and copies it. Pass NULL for what is not needed: it
- * is not fetched. Returns false at the end and if an exception was thrown. */
+/* Copies the next entry. An array and a Traversable that is not an Iterator are
+ * read from their start, an Iterator from its current entry. Pass NULL for what
+ * is not needed: it is not fetched. Returns false at the end and if an exception was thrown. */
 static bool spl_iterable_source_next(spl_iterable_source *source, zval *value, zval *key)
 {
 	if (UNEXPECTED(source->finished)) {
@@ -441,7 +480,6 @@ static bool spl_iterable_take_resume(zend_generator *generator, void *data)
 {
 	spl_iterable_count_state *state = data;
 
-	/* The source is not advanced past the last entry. */
 	if (state->count == 0) {
 		return false;
 	}
@@ -533,6 +571,21 @@ PHP_FUNCTION(iterable_take)
 PHP_FUNCTION(iterable_skip)
 {
 	spl_iterable_create_with_count(INTERNAL_FUNCTION_PARAM_PASSTHRU, &spl_iterable_skip_funcs, 0);
+}
+
+PHP_FUNCTION(iterable_from_array)
+{
+	zval *array;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_ARRAY(array)
+	ZEND_PARSE_PARAMETERS_END();
+
+	spl_iterable_count_state *state = emalloc(sizeof(*state));
+	spl_iterable_source_init(&state->source, array);
+	state->count = 0;
+
+	zend_generator_init_native(return_value, execute_data, &spl_iterable_skip_funcs, state);
 }
 
 PHP_FUNCTION(iterable_chunk)
@@ -691,18 +744,23 @@ static const zend_native_generator_funcs spl_iterable_range_funcs = {
 
 PHP_FUNCTION(iterable_range)
 {
-	zend_long start = 0, end = ZEND_LONG_MAX, step = 1;
+	zend_long start = 0, end = 0, step = 1;
+	bool end_is_null = true;
 
 	ZEND_PARSE_PARAMETERS_START(0, 3)
 		Z_PARAM_OPTIONAL
 		Z_PARAM_LONG(start)
-		Z_PARAM_LONG(end)
+		Z_PARAM_LONG_OR_NULL(end, end_is_null)
 		Z_PARAM_LONG(step)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (step == 0) {
 		zend_argument_value_error(3, "cannot be 0");
 		RETURN_THROWS();
+	}
+
+	if (end_is_null) {
+		end = step > 0 ? ZEND_LONG_MAX : ZEND_LONG_MIN;
 	}
 
 	spl_iterable_range_state *state = emalloc(sizeof(*state));
@@ -712,6 +770,23 @@ PHP_FUNCTION(iterable_range)
 	state->finished = step > 0 ? start > end : start < end;
 
 	zend_generator_init_native(return_value, execute_data, &spl_iterable_range_funcs, state);
+}
+
+PHP_FUNCTION(iterable_rewind)
+{
+	zval *iterable;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_ITERABLE(iterable)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (Z_TYPE_P(iterable) == IS_OBJECT && instanceof_function(Z_OBJCE_P(iterable), zend_ce_iterator)) {
+		zend_call_method_with_0_params(Z_OBJ_P(iterable), Z_OBJCE_P(iterable), NULL, "rewind", NULL);
+		if (UNEXPECTED(EG(exception))) {
+			RETURN_THROWS();
+		}
+	}
+	RETURN_COPY(iterable);
 }
 
 PHP_FUNCTION(iterable_reduce)
