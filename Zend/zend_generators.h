@@ -53,6 +53,10 @@ typedef struct zend_native_generator_funcs {
 	 * pending: throw it again to propagate it. Without this handler the
 	 * exception terminates the generator. */
 	bool (*handle_exception)(zend_generator *generator, void *data, zend_object *exception);
+	/* next() does not compute the next element: that is left to the next
+	 * access to the generator. An element that nothing asks for is never
+	 * computed. */
+	bool defer_next;
 } zend_native_generator_funcs;
 
 struct _zend_generator_node {
@@ -118,6 +122,10 @@ static const uint8_t ZEND_GENERATOR_DO_INIT           = 0x8;
 static const uint8_t ZEND_GENERATOR_IN_FIBER          = 0x10;
 /* Implemented in native code: execute_data is a frame of an internal function. */
 static const uint8_t ZEND_GENERATOR_NATIVE            = 0x20;
+/* next() is deferred, see zend_native_generator_funcs.defer_next. */
+static const uint8_t ZEND_GENERATOR_DEFER_NEXT        = 0x40;
+/* A deferred next() has not run yet: value and key are those of the previous element. */
+static const uint8_t ZEND_GENERATOR_NEXT_PENDING      = 0x80;
 
 void zend_register_generator_ce(void);
 ZEND_API void zend_generator_close(zend_generator *generator, bool finished_execution);
@@ -127,6 +135,18 @@ ZEND_API void zend_generator_resume(zend_generator *generator);
  * The function must be declared with @generator in its stub. */
 ZEND_API void zend_generator_init_native(zval *return_value, zend_execute_data *call,
 		const zend_native_generator_funcs *funcs, void *data);
+
+/* What Generator::next() does. */
+ZEND_API void zend_generator_next(zend_generator *generator);
+ZEND_API void zend_generator_run_pending_next(zend_generator *generator);
+
+/* Call before reading execute_data, value, key or retval of a generator directly. */
+static zend_always_inline void zend_generator_sync(zend_generator *generator)
+{
+	if (UNEXPECTED(generator->flags & ZEND_GENERATOR_NEXT_PENDING)) {
+		zend_generator_run_pending_next(generator);
+	}
+}
 
 ZEND_API void zend_generator_restore_call_stack(zend_generator *generator);
 ZEND_API zend_execute_data* zend_generator_freeze_call_stack(zend_execute_data *execute_data);
