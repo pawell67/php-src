@@ -909,6 +909,9 @@ ZEND_API void zend_generator_init_native(zval *return_value, zend_execute_data *
 	generator->func = func;
 	generator->execute_data = execute_data;
 	generator->flags |= ZEND_GENERATOR_NATIVE;
+	if (funcs->defer_next) {
+		generator->flags |= ZEND_GENERATOR_DEFER_NEXT;
+	}
 	generator->execute_fake.opline = NULL;
 	generator->execute_fake.func = NULL;
 	generator->execute_fake.prev_execute_data = NULL;
@@ -1067,8 +1070,18 @@ try_again:
 }
 /* }}} */
 
+ZEND_API void zend_generator_run_pending_next(zend_generator *generator)
+{
+	generator->flags &= ~ZEND_GENERATOR_NEXT_PENDING;
+	zend_generator_resume(generator);
+}
+
 static inline void zend_generator_ensure_initialized(zend_generator *generator) /* {{{ */
 {
+	if (UNEXPECTED(generator->flags & ZEND_GENERATOR_NEXT_PENDING)) {
+		zend_generator_run_pending_next(generator);
+		return;
+	}
 	if (UNEXPECTED(Z_TYPE(generator->value) == IS_UNDEF) && EXPECTED(generator->execute_data) && EXPECTED(generator->node.parent == NULL)) {
 		zend_generator_resume(generator);
 		generator->flags |= ZEND_GENERATOR_AT_FIRST_YIELD;
@@ -1076,9 +1089,26 @@ static inline void zend_generator_ensure_initialized(zend_generator *generator) 
 }
 /* }}} */
 
-static inline void zend_generator_rewind(zend_generator *generator) /* {{{ */
+ZEND_API void zend_generator_next(zend_generator *generator)
 {
 	zend_generator_ensure_initialized(generator);
+
+	/* A generator that is delegated to is read by its delegators directly. */
+	if ((generator->flags & (ZEND_GENERATOR_DEFER_NEXT | ZEND_GENERATOR_CURRENTLY_RUNNING)) == ZEND_GENERATOR_DEFER_NEXT
+	 && generator->execute_data && generator->node.children == 0 && !EG(exception)) {
+		generator->flags |= ZEND_GENERATOR_NEXT_PENDING;
+		generator->flags &= ~ZEND_GENERATOR_AT_FIRST_YIELD;
+		return;
+	}
+
+	zend_generator_resume(generator);
+}
+
+static inline void zend_generator_rewind(zend_generator *generator) /* {{{ */
+{
+	if (!(generator->flags & ZEND_GENERATOR_NEXT_PENDING)) {
+		zend_generator_ensure_initialized(generator);
+	}
 
 	if (!(generator->flags & ZEND_GENERATOR_AT_FIRST_YIELD)) {
 		zend_throw_exception(NULL, "Cannot rewind a generator that was already run", 0);
@@ -1161,9 +1191,7 @@ ZEND_METHOD(Generator, next)
 
 	generator = (zend_generator *) Z_OBJ_P(ZEND_THIS);
 
-	zend_generator_ensure_initialized(generator);
-
-	zend_generator_resume(generator);
+	zend_generator_next(generator);
 }
 /* }}} */
 
@@ -1346,9 +1374,7 @@ static void zend_generator_iterator_move_forward(zend_object_iterator *iterator)
 {
 	zend_generator *generator = (zend_generator*)Z_OBJ(iterator->data);
 
-	zend_generator_ensure_initialized(generator);
-
-	zend_generator_resume(generator);
+	zend_generator_next(generator);
 }
 /* }}} */
 

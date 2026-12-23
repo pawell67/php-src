@@ -91,7 +91,7 @@ try {
 "k1" {"k2":2,"k3":3,"k4":4}
 -- some entries, then the others
 [1,2,3] [4,5] [6,7]
-[3,4] [6,7]
+[3,4] [5,6,7]
 true [3,4,5,6,7]
 -- leaving a loop
 [3,4,5,6,7]
@@ -127,5 +127,5 @@ bool(true)
 iterable\from_array(): Argument #1 ($array) must be of type array, ArrayIterator given
 -- the entry after the one that was read is produced
 [produce 1][produce 2]1
-5 15
+5 5
 second entry

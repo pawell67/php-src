@@ -90,7 +90,7 @@ count: valid next valid
 collect: valid current next valid
 collect keys: valid current key next valid
 -- a pipeline handles one entry at a time
- map1 map2 filter1 map3 filter2 map4 filter3 map5 filter4 map6 filter5 map7 filter6
+ map1 filter1 map2 filter2 map3 filter3 map4 filter4
 [2,4]
 -- an Iterator is left after the last entry that was read
 bool(true)

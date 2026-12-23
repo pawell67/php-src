@@ -21,13 +21,95 @@ function entries(iterable $iterable, bool $keys = true): \Generator {
     }
 }
 
+/* Helper, not part of the proposal: next() does not run $generator, that is
+ * left to the next access. An entry that nothing asks for is never computed.
+ * A Generator cannot do this itself: its next() runs it to the next yield. */
+final class Deferred implements \Iterator {
+    private bool $pending = false;
+    private bool $closed = false;
+
+    public function __construct(private readonly \Generator $generator) {}
+
+    private function sync(): bool {
+        if ($this->pending) {
+            $this->pending = false;
+            $this->generator->next();
+        }
+        $valid = $this->generator->valid();
+        $this->closed = !$valid;
+        return $valid;
+    }
+
+    public function current(): mixed {
+        return $this->sync() ? $this->generator->current() : null;
+    }
+
+    public function key(): mixed {
+        return $this->sync() ? $this->generator->key() : null;
+    }
+
+    public function next(): void {
+        $this->pending = $this->sync();
+    }
+
+    public function valid(): bool {
+        return $this->sync();
+    }
+
+    public function rewind(): void {
+        if ($this->closed) {
+            throw new \Exception('Cannot traverse an already closed generator');
+        }
+        if ($this->pending) {
+            throw new \Exception('Cannot rewind a generator that was already run');
+        }
+        $this->generator->rewind();
+    }
+}
+
 function map(iterable $iterable, callable $callback): iterable {
+    return new Deferred(map_generator($iterable, $callback));
+}
+
+function filter(iterable $iterable, callable $callback): iterable {
+    return new Deferred(filter_generator($iterable, $callback));
+}
+
+function take(iterable $iterable, int $length): iterable {
+    return new Deferred(take_generator($iterable, $length));
+}
+
+function skip(iterable $iterable, int $offset): iterable {
+    return new Deferred(skip_generator($iterable, $offset));
+}
+
+function chunk(iterable $iterable, int $size): iterable {
+    return new Deferred(chunk_generator($iterable, $size));
+}
+
+function concat(iterable ...$iterables): iterable {
+    return new Deferred(concat_generator(...$iterables));
+}
+
+function zip(iterable ...$iterables): iterable {
+    return new Deferred(zip_generator(...$iterables));
+}
+
+function range(int $start = 0, ?int $end = null, int $step = 1): iterable {
+    return new Deferred(range_generator($start, $end, $step));
+}
+
+function from_array(array $array): iterable {
+    return new Deferred(from_array_generator($array));
+}
+
+function map_generator(iterable $iterable, callable $callback): iterable {
     foreach (entries($iterable) as $key => $value) {
         yield $key => $callback($value, $key);
     }
 }
 
-function filter(iterable $iterable, callable $callback): iterable {
+function filter_generator(iterable $iterable, callable $callback): iterable {
     foreach (entries($iterable) as $key => $value) {
         if ($callback($value, $key)) {
             yield $key => $value;
@@ -35,7 +117,7 @@ function filter(iterable $iterable, callable $callback): iterable {
     }
 }
 
-function take(iterable $iterable, int $length): iterable {
+function take_generator(iterable $iterable, int $length): iterable {
     if ($length < 0) {
         throw new \ValueError('Argument #2 ($length) must be greater than or equal to 0');
     }
@@ -52,7 +134,7 @@ function take(iterable $iterable, int $length): iterable {
     })();
 }
 
-function skip(iterable $iterable, int $offset): iterable {
+function skip_generator(iterable $iterable, int $offset): iterable {
     if ($offset < 0) {
         throw new \ValueError('Argument #2 ($offset) must be greater than or equal to 0');
     }
@@ -67,7 +149,7 @@ function skip(iterable $iterable, int $offset): iterable {
     })();
 }
 
-function chunk(iterable $iterable, int $size): iterable {
+function chunk_generator(iterable $iterable, int $size): iterable {
     if ($size < 1) {
         throw new \ValueError('Argument #2 ($size) must be greater than 0');
     }
@@ -86,7 +168,7 @@ function chunk(iterable $iterable, int $size): iterable {
     })();
 }
 
-function concat(iterable ...$iterables): iterable {
+function concat_generator(iterable ...$iterables): iterable {
     foreach ($iterables as $iterable) {
         foreach (entries($iterable) as $key => $value) {
             yield $key => $value;
@@ -94,7 +176,7 @@ function concat(iterable ...$iterables): iterable {
     }
 }
 
-function zip(iterable ...$iterables): iterable {
+function zip_generator(iterable ...$iterables): iterable {
     if ($iterables === []) {
         return;
     }
@@ -114,7 +196,7 @@ function zip(iterable ...$iterables): iterable {
     }
 }
 
-function range(int $start = 0, ?int $end = null, int $step = 1): iterable {
+function range_generator(int $start = 0, ?int $end = null, int $step = 1): iterable {
     if ($step === 0) {
         throw new \ValueError('Argument #3 ($step) cannot be 0');
     }
@@ -130,7 +212,7 @@ function range(int $start = 0, ?int $end = null, int $step = 1): iterable {
     })();
 }
 
-function from_array(array $array): iterable {
+function from_array_generator(array $array): iterable {
     yield from $array;
 }
 
