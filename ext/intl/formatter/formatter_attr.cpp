@@ -152,7 +152,6 @@ U_CFUNC PHP_FUNCTION( numfmt_get_attribute )
 		case UNUM_MAX_FRACTION_DIGITS:
 		case UNUM_MIN_FRACTION_DIGITS:
 		case UNUM_FRACTION_DIGITS:
-		case UNUM_MULTIPLIER:
 		case UNUM_GROUPING_SIZE:
 		case UNUM_ROUNDING_MODE:
 		case UNUM_FORMAT_WIDTH:
@@ -169,6 +168,17 @@ U_CFUNC PHP_FUNCTION( numfmt_get_attribute )
 				RETVAL_LONG(value);
 			}
 			break;
+		case UNUM_MULTIPLIER:
+		{
+			/* -1 is a valid multiplier. */
+			const DecimalFormat *df = formatter_decimal_format(FORMATTER_OBJECT(nfo));
+			if (df == nullptr) {
+				INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
+			} else {
+				RETVAL_LONG(df->getMultiplier());
+			}
+			break;
+		}
 		case UNUM_ROUNDING_INCREMENT:
 		{
 			const DecimalFormat *df = formatter_decimal_format(FORMATTER_OBJECT(nfo));
@@ -532,6 +542,7 @@ U_CFUNC PHP_FUNCTION( numfmt_set_pattern )
 	if (U_FAILURE(INTL_DATA_ERROR_CODE(nfo))) {
 		char *msg;
 		spprintf(&msg, 0, "Error setting pattern value at line %d, offset %d", spattern_error.line, spattern_error.offset);
+		intl_error_set_code(NULL, INTL_DATA_ERROR_CODE(nfo));
 		intl_errors_set_custom_msg(INTL_DATA_ERROR_P(nfo), msg);
 		efree(msg);
 		RETURN_FALSE;

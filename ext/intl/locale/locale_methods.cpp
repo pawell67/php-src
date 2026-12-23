@@ -2023,7 +2023,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_is_right_to_left)
 	RETURN_BOOL(uloc_isRightToLeft(locale));
 }
 
-U_CFUNC PHP_FUNCTION(locale_add_likely_subtags)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_add_likely_subtags)
 {
 	char *locale, maximized_locale[ULOC_FULLNAME_CAPACITY];
 	UErrorCode status = U_ZERO_ERROR;
@@ -2046,7 +2046,7 @@ U_CFUNC PHP_FUNCTION(locale_add_likely_subtags)
 	RETURN_STRINGL(maximized_locale, maximized_locale_len);
 }
 
-U_CFUNC PHP_FUNCTION(locale_minimize_subtags)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_minimize_subtags)
 {
 	char *locale, minimized_locale[ULOC_FULLNAME_CAPACITY];
 	UErrorCode status = U_ZERO_ERROR;
@@ -2067,4 +2067,45 @@ U_CFUNC PHP_FUNCTION(locale_minimize_subtags)
 	}
 
 	RETURN_STRINGL(minimized_locale, minimized_locale_len);
+}
+
+template <typename F>
+static void locale_get_id(INTERNAL_FUNCTION_PARAMETERS, F getter, const char *error_message)
+{
+	zend_string *locale;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_PATH_STR(locale)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (UNEXPECTED(ZSTR_LEN(locale) >= INT32_MAX)) {
+		zend_argument_value_error(1, "must be less than %" PRId32 " bytes", INT32_MAX);
+		RETURN_THROWS();
+	}
+
+	UErrorCode status = U_ZERO_ERROR;
+	zend_string *result = locale_icu_string([&](char *buf, int32_t cap, UErrorCode *err) {
+		return getter(ZSTR_VAL(locale), buf, cap, err);
+	}, status);
+	if (result == nullptr) {
+		intl_error_set(nullptr, status, error_message);
+		RETURN_FALSE;
+	}
+
+	RETURN_STR(result);
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_name)
+{
+	locale_get_id(INTERNAL_FUNCTION_PARAM_PASSTHRU, uloc_getName, "Failed to get locale name");
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_base_name)
+{
+	locale_get_id(INTERNAL_FUNCTION_PARAM_PASSTHRU, uloc_getBaseName, "Failed to get locale base name");
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_parent)
+{
+	locale_get_id(INTERNAL_FUNCTION_PARAM_PASSTHRU, uloc_getParent, "Failed to get parent locale");
 }

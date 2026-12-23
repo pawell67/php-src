@@ -81,6 +81,10 @@ PHP 8.7 UPGRADE NOTES
     value as intl_get_error_code(). Previously, it was always 0.
     Exceptions thrown without an intl error code, such as an unknown
     time zone, still have code 0.
+  . When NumberFormatter::setPattern() or numfmt_set_pattern() fails to apply
+    a pattern, intl_get_error_code() now returns the ICU error code.
+    Previously, it returned U_ZERO_ERROR. With intl.use_exceptions enabled,
+    IntlException::getCode() now returns the same ICU error code.
 
 - PDO:
   . PDOStatement::bindColumn() now throws a ValueError when the column name is
@@ -218,6 +222,12 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 
 - Intl:
+  . Added Locale::getParent() and locale_get_parent() to retrieve the parent
+    locale ID. ICU truncates the ID at the last underscore, so "zh_Hant_TW"
+    yields "zh_Hant". An ID without an underscore yields an empty string.
+  . Added Locale::getName() and locale_get_name() to normalize a locale ID
+    while retaining its keywords. Locale::getBaseName() and
+    locale_get_base_name() return the normalized ID without keywords.
   . Added Locale::getISOLanguages() and Locale::getISOCountries() to retrieve
     ICU's lists of language and country codes. The language list includes
     two-letter codes and selected three-letter codes. The country list uses
@@ -253,6 +263,14 @@ PHP 8.7 UPGRADE NOTES
   . Added grapheme_str_pad() to pad a string to a length counted in grapheme
     clusters, the grapheme counterpart of str_pad() and mb_str_pad().
     RFC: https://wiki.php.net/rfc/grapheme_str_pad
+
+- SPL:
+  . Added functions for arrays and Traversables in the iterable namespace.
+    iterable\map(), filter(), take(), skip(), chunk(), concat(), zip() and
+    range() return an iterable that is evaluated lazily. iterable\reduce(),
+    any(), all(), first(), first_key(), count() and collect() consume their
+    input. Callbacks are called with ($value, $key).
+    RFC: https://wiki.php.net/rfc/iterator_functions
 
 ========================================
 7. New Classes and Interfaces
@@ -370,11 +388,16 @@ PHP 8.7 UPGRADE NOTES
   . Improved performance of strcspn() and strpbrk() when searching longer strings
     with a single-byte character mask.
   . Improved performance of array_chunk() when not preserving keys.
+  . chunk_split() now returns the input string without copying it when
+    $separator is empty. It also skips the splitting loop when $length
+    equals the input string length.
   . Improved performance of array_key_last().
   . Improved performance of array_splice() when inserting without removing
     elements.
   . Improved performance of str_replace() when the search string is longer than
     one byte and the replacement has a different length.
+  . similar_text() now stops searching as soon as a match spans the shorter
+    string. It returns immediately if either string is empty.
   . Improved performance of str_rot13().
   . Improved performance of pack() for large strings using the a, A and Z
     formats.
@@ -387,6 +410,10 @@ PHP 8.7 UPGRADE NOTES
     searching for a string.
   . Improved performance of the string.toupper and string.tolower stream
     filters.
+  . When $separators is empty, ucwords() now checks only the first byte of
+    the input string.
+  . Improved performance of array_unique() with SORT_STRING on
+    integer-heavy arrays.
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII
