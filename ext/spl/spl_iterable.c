@@ -103,6 +103,8 @@ static bool spl_iterable_array_next(spl_iterable_source *source, zval *value, zv
 
 static bool spl_iterable_generator_current(zend_generator *generator, zval *value, zval *key)
 {
+	zend_generator_sync(generator);
+
 	zend_generator *root = zend_generator_get_current(generator);
 
 	if (!generator->execute_data || UNEXPECTED(EG(exception))) {
@@ -160,7 +162,7 @@ static bool spl_iterable_iterator_current(zend_object_iterator *iter, zval *valu
 static void spl_iterable_traversable_move_forward(spl_iterable_source *source)
 {
 	if (source->generator) {
-		zend_generator_resume(source->generator);
+		zend_generator_next(source->generator);
 	} else {
 		source->iter->index++;
 		source->iter->funcs->move_forward(source->iter);
@@ -175,6 +177,10 @@ static bool spl_iterable_traversable_next(spl_iterable_source *source, zval *val
 		source->started = true;
 		if (ce == zend_ce_generator) {
 			zend_generator *generator = (zend_generator *) Z_OBJ(source->iterable);
+			zend_generator_sync(generator);
+			if (UNEXPECTED(EG(exception))) {
+				return false;
+			}
 			/* A Generator that has finished has no entries left. */
 			if (!generator->execute_data) {
 				return false;
@@ -416,12 +422,14 @@ static bool spl_iterable_filter_resume(zend_generator *generator, void *data)
 
 static const zend_native_generator_funcs spl_iterable_map_funcs = {
 	.resume = spl_iterable_map_resume,
+	.defer_next = true,
 	.free = spl_iterable_callback_state_free,
 	.get_gc = spl_iterable_callback_state_get_gc,
 };
 
 static const zend_native_generator_funcs spl_iterable_filter_funcs = {
 	.resume = spl_iterable_filter_resume,
+	.defer_next = true,
 	.free = spl_iterable_callback_state_free,
 	.get_gc = spl_iterable_callback_state_get_gc,
 };
@@ -525,18 +533,21 @@ static bool spl_iterable_chunk_resume(zend_generator *generator, void *data)
 
 static const zend_native_generator_funcs spl_iterable_take_funcs = {
 	.resume = spl_iterable_take_resume,
+	.defer_next = true,
 	.free = spl_iterable_count_state_free,
 	.get_gc = spl_iterable_count_state_get_gc,
 };
 
 static const zend_native_generator_funcs spl_iterable_skip_funcs = {
 	.resume = spl_iterable_skip_resume,
+	.defer_next = true,
 	.free = spl_iterable_count_state_free,
 	.get_gc = spl_iterable_count_state_get_gc,
 };
 
 static const zend_native_generator_funcs spl_iterable_chunk_funcs = {
 	.resume = spl_iterable_chunk_resume,
+	.defer_next = true,
 	.free = spl_iterable_count_state_free,
 	.get_gc = spl_iterable_count_state_get_gc,
 };
@@ -658,12 +669,14 @@ static bool spl_iterable_zip_resume(zend_generator *generator, void *data)
 
 static const zend_native_generator_funcs spl_iterable_concat_funcs = {
 	.resume = spl_iterable_concat_resume,
+	.defer_next = true,
 	.free = spl_iterable_sources_state_free,
 	.get_gc = spl_iterable_sources_state_get_gc,
 };
 
 static const zend_native_generator_funcs spl_iterable_zip_funcs = {
 	.resume = spl_iterable_zip_resume,
+	.defer_next = true,
 	.free = spl_iterable_sources_state_free,
 	.get_gc = spl_iterable_sources_state_get_gc,
 };
@@ -739,6 +752,7 @@ static void spl_iterable_range_free(void *data)
 
 static const zend_native_generator_funcs spl_iterable_range_funcs = {
 	.resume = spl_iterable_range_resume,
+	.defer_next = true,
 	.free = spl_iterable_range_free,
 };
 
